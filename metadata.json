@@ -1,0 +1,6 @@
+{
+  "name": "A Special Book for Neema",
+  "description": "A luxury interactive 3D animated storybook of love, Masomo Mema wishes, verified Islamic duas, memories, and music dedicated to Neema.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
