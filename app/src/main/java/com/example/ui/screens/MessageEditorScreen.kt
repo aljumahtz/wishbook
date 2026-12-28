@@ -318,7 +318,9 @@ fun MessageEditorScreen(
                 ) {
                     Button(
                         onClick = {
-                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            runCatching {
+                                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = VelvetRose)
                     ) {

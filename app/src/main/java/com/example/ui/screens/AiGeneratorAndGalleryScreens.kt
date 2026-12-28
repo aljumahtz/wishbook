@@ -432,7 +432,11 @@ fun AnimatedGalleryScreen(
         }
 
         FloatingActionButton(
-            onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onClick = {
+                runCatching {
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+            },
             containerColor = VelvetRose,
             contentColor = IvoryPaper,
             shape = CircleShape,

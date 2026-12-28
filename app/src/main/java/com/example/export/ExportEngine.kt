@@ -22,6 +22,7 @@ import android.net.Uri
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.util.Base64
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import com.example.R
@@ -29,6 +30,9 @@ import com.example.data.ChapterEntity
 import com.example.data.MessageEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.PI
@@ -286,11 +290,19 @@ class ExportEngine(private val context: Context) {
 
     private fun loadPhotoBitmap(path: String): Bitmap? {
         return runCatching {
-            if (path == "drawable:img_neema_portrait") {
-                BitmapFactory.decodeResource(context.resources, R.drawable.img_neema_portrait)
-            } else {
-                BitmapFactory.decodeFile(path)
+            val resId = when (path) {
+                "drawable:img_neema_portrait" -> R.drawable.img_neema_portrait
+                "drawable:img_aljumahtz_portrait" -> R.drawable.img_aljumahtz_portrait
+                "drawable:img_neema_cake" -> R.drawable.img_neema_cake
+                "drawable:img_neema_graduation" -> R.drawable.img_neema_graduation
+                "drawable:img_jesus_holding_neema" -> R.drawable.img_jesus_holding_neema
+                else -> null
             }
+            if (resId != null) {
+                BitmapFactory.decodeResource(context.resources, resId)
+            } else if (path.isNotBlank()) {
+                BitmapFactory.decodeFile(path)
+            } else null
         }.getOrNull()
     }
 
@@ -523,12 +535,15 @@ class ExportEngine(private val context: Context) {
 
                     val inIdx = codec.dequeueInputBuffer(10_000L)
                     if (inIdx >= 0) {
-                        val inBuf = codec.getInputBuffer(inIdx)!!
-                        inBuf.clear()
-                        inBuf.put(yuvBytes, 0, yuvBytes.size.coerceAtMost(inBuf.capacity()))
-                        val ptsUs = (f * 1_000_000L) / fps
-                        val flags = if (f == totalFrames - 1) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0
-                        codec.queueInputBuffer(inIdx, 0, yuvBytes.size.coerceAtMost(inBuf.capacity()), ptsUs, flags)
+                        val inBuf = codec.getInputBuffer(inIdx)
+                        if (inBuf != null) {
+                            inBuf.clear()
+                            val bytesToWrite = yuvBytes.size.coerceAtMost(inBuf.remaining())
+                            inBuf.put(yuvBytes, 0, bytesToWrite)
+                            val ptsUs = (f * 1_000_000L) / fps
+                            val flags = if (f == totalFrames - 1) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0
+                            codec.queueInputBuffer(inIdx, 0, bytesToWrite, ptsUs, flags)
+                        }
                     }
                     drainEncoder(endOfStream = (f == totalFrames - 1))
                     onProgress((f + 1).toFloat() / totalFrames)
@@ -584,7 +599,7 @@ class ExportEngine(private val context: Context) {
         val chooser = Intent.createChooser(intent, "Share Wish with Neema").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(chooser)
+        runCatching { context.startActivity(chooser) }
     }
 
     fun shareFile(file: File, mimeType: String, title: String, preferWhatsApp: Boolean = false) {
@@ -607,6 +622,321 @@ class ExportEngine(private val context: Context) {
             intent
         }
         safeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(safeIntent)
+        runCatching { context.startActivity(safeIntent) }
+    }
+
+    private fun drawableToDataUri(resId: Int, maxDim: Int = 240): String {
+        return runCatching {
+            val raw = BitmapFactory.decodeResource(context.resources, resId) ?: return ""
+            val scale = minOf(1f, maxDim.toFloat() / maxOf(raw.width, raw.height).coerceAtLeast(1))
+            val scaled = if (scale < 0.99f) {
+                Bitmap.createScaledBitmap(
+                    raw,
+                    (raw.width * scale).toInt().coerceAtLeast(1),
+                    (raw.height * scale).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else raw
+            val baos = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 78, baos)
+            if (scaled !== raw) raw.recycle()
+            raw.recycle()
+            val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+            "data:image/jpeg;base64,$b64"
+        }.getOrDefault("")
+    }
+
+    /**
+     * Exports a complete, self-contained interactive HTML5 website edition of Neema's book
+     * that can be opened directly in any mobile or desktop web browser or shared as a web page.
+     */
+    suspend fun exportBookHtml(
+        chapters: List<ChapterEntity>,
+        messages: List<MessageEntity>
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val neemaDataUri = drawableToDataUri(R.drawable.img_neema_portrait, 260)
+            val aljumahtzDataUri = drawableToDataUri(R.drawable.img_aljumahtz_portrait, 220)
+            val chapterMap = chapters.associateBy { it.id }
+
+            val pagesJson = JSONArray()
+            messages.forEach { msg ->
+                val ch = chapterMap[msg.chapterId]
+                pagesJson.put(
+                    JSONObject().apply {
+                        put("id", msg.id)
+                        put("chapterId", msg.chapterId)
+                        put("chapterTitle", ch?.title ?: "Special Wishes")
+                        put("title", msg.title)
+                        put("body", msg.body)
+                        put("arabicText", msg.arabicText)
+                        put("transliteration", msg.transliteration)
+                        put("englishTranslation", msg.englishTranslation)
+                        put("swahiliTranslation", msg.swahiliTranslation)
+                        put("referenceSource", msg.referenceSource)
+                        put("signature", msg.signature)
+                        put("category", msg.category)
+                        put("isIslamic", msg.bgTheme == "EMERALD_PEACE" || msg.arabicText.isNotBlank())
+                        put("isFinal", msg.isFinalPage)
+                    }
+                )
+            }
+
+            val chaptersJson = JSONArray()
+            chapters.forEach { ch ->
+                chaptersJson.put(
+                    JSONObject().apply {
+                        put("id", ch.id)
+                        put("title", ch.title)
+                    }
+                )
+            }
+
+            val payload = JSONObject().apply {
+                put("neemaImg", neemaDataUri)
+                put("aljumahtzImg", aljumahtzDataUri)
+                put("chapters", chaptersJson)
+                put("pages", pagesJson)
+            }.toString().replace("</", "<\\/")
+
+            val html = """
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>A Special Book for Neema</title>
+  <style>
+    :root {
+      --rose: #8F2E52;
+      --rose-deep: #6D1F3E;
+      --blush: #FCE8EE;
+      --ivory: #FFFBF5;
+      --gold: #D4AF37;
+      --ink: #2D1C22;
+      --muted: #7B5A65;
+      --emerald: #1F5D4E;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Georgia, "Times New Roman", serif;
+      color: var(--ink);
+      background: radial-gradient(circle at top, #fff6f9 0%, #f8dce6 48%, #eed0dc 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px 14px 40px;
+    }
+    .shell { width: 100%; max-width: 720px; }
+    .cover, .reader {
+      background: linear-gradient(180deg, var(--ivory) 0%, #fff4f7 100%);
+      border: 2px solid rgba(212, 175, 55, 0.72);
+      border-radius: 26px;
+      padding: 28px 22px;
+      box-shadow: 0 22px 60px rgba(109, 31, 62, 0.22);
+      position: relative;
+      overflow: hidden;
+    }
+    .cover {
+      background: linear-gradient(160deg, var(--rose-deep), var(--rose), #a83c63);
+      color: #fff8eb;
+      text-align: center;
+    }
+    .portraits { display: flex; justify-content: center; gap: 14px; margin-bottom: 16px; }
+    .portrait {
+      width: 96px; height: 96px; border-radius: 50%; object-fit: cover;
+      border: 3px solid var(--gold); box-shadow: 0 8px 20px rgba(0,0,0,0.28);
+      background: var(--blush);
+    }
+    h1 { margin: 8px 0 6px; font-size: clamp(1.9rem, 4.5vw, 2.7rem); color: #ffe7a8; }
+    .subtitle { margin: 0 auto 18px; max-width: 480px; line-height: 1.55; opacity: 0.94; font-size: 1rem; }
+    .sig-cover { color: #ffe7a8; font-style: italic; font-size: 1.05rem; margin-bottom: 20px; }
+    .btn {
+      appearance: none; border: 1.5px solid var(--gold); border-radius: 999px;
+      background: linear-gradient(135deg, #a3365e, var(--rose-deep));
+      color: #fffaf0; padding: 12px 24px; font-size: 1rem; font-weight: 600;
+      cursor: pointer; transition: transform .15s ease, box-shadow .15s ease;
+      font-family: inherit;
+    }
+    .btn:hover { transform: translateY(-1px); box-shadow: 0 8px 18px rgba(109,31,62,.25); }
+    .btn.secondary { background: var(--ivory); color: var(--rose-deep); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 14px 0 18px; }
+    .chip {
+      border: 1px solid rgba(143, 46, 82, 0.25); background: rgba(255,251,245,0.88);
+      color: var(--rose-deep); border-radius: 999px; padding: 6px 12px;
+      font-size: 0.85rem; cursor: pointer; font-family: system-ui, sans-serif;
+    }
+    .chip.active { background: var(--rose); color: #fff; border-color: var(--rose); }
+    .hidden { display: none; }
+    .chapter-tag {
+      text-align: center; text-transform: uppercase; letter-spacing: 0.14em;
+      font-size: 0.78rem; color: var(--muted); font-family: system-ui, sans-serif; font-weight: 700;
+    }
+    .page-title { text-align: center; color: var(--rose-deep); font-size: clamp(1.45rem, 3.8vw, 2rem); margin: 10px 0 8px; }
+    .page-title.islamic { color: var(--emerald); }
+    .divider { height: 2px; width: 120px; margin: 12px auto 18px; background: linear-gradient(90deg, transparent, var(--gold), transparent); }
+    .arabic { direction: rtl; text-align: center; font-size: 1.55rem; line-height: 1.9; color: var(--emerald); margin: 10px 0; }
+    .translit { text-align: center; font-style: italic; color: var(--muted); margin: 6px 0 12px; }
+    .translations {
+      background: rgba(31, 93, 78, 0.06); border-left: 3px solid var(--gold);
+      border-radius: 10px; padding: 12px 14px; margin: 10px 0 16px; font-size: 0.95rem; line-height: 1.5;
+    }
+    .body-text { font-size: 1.12rem; line-height: 1.75; text-align: center; white-space: pre-line; margin: 12px 0 22px; }
+    .signature { text-align: center; font-style: italic; font-weight: 600; color: var(--rose); font-size: 1.05rem; margin-top: 12px; }
+    .controls { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 22px; flex-wrap: wrap; }
+    .counter { font-family: system-ui, sans-serif; font-size: 0.9rem; color: var(--muted); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <section id="cover-view" class="cover">
+      <div class="portraits">
+        <img id="cover-neema" class="portrait" alt="Neema" />
+        <img id="cover-aljumahtz" class="portrait" alt="aljumahtz" />
+      </div>
+      <h1>A Special Book for Neema</h1>
+      <p class="subtitle">A luxury interactive keepsake of love, Masomo Mema wishes, encouragement, and verified Islamic duas.</p>
+      <p class="sig-cover">From aljumahtz, the one who adores you the most ❤️</p>
+      <button id="open-btn" class="btn">Open My Book</button>
+    </section>
+
+    <div id="chapter-bar" class="chips hidden"></div>
+
+    <section id="reader-view" class="reader hidden">
+      <div id="chapter-tag" class="chapter-tag"></div>
+      <h2 id="page-title" class="page-title"></h2>
+      <div class="divider"></div>
+      <div id="dua-block" class="hidden">
+        <div id="arabic-text" class="arabic"></div>
+        <div id="translit-text" class="translit"></div>
+        <div id="trans-box" class="translations"></div>
+      </div>
+      <p id="body-text" class="body-text"></p>
+      <p id="sig-text" class="signature"></p>
+      <div class="controls">
+        <button id="prev-btn" class="btn secondary">← Previous</button>
+        <span id="counter" class="counter"></span>
+        <button id="next-btn" class="btn">Next →</button>
+      </div>
+      <div style="text-align:center;margin-top:14px;">
+        <button id="close-btn" class="chip">Back to Book Cover</button>
+      </div>
+    </section>
+  </div>
+  <script id="book-data" type="application/json">$payload</script>
+  <script>
+    (function() {
+      var data = JSON.parse(document.getElementById('book-data').textContent);
+      var pages = data.pages || [];
+      var chapters = data.chapters || [];
+      var index = 0;
+
+      var neemaEl = document.getElementById('cover-neema');
+      var aljEl = document.getElementById('cover-aljumahtz');
+      if (data.neemaImg) neemaEl.src = data.neemaImg; else neemaEl.style.display = 'none';
+      if (data.aljumahtzImg) aljEl.src = data.aljumahtzImg; else aljEl.style.display = 'none';
+
+      var coverView = document.getElementById('cover-view');
+      var readerView = document.getElementById('reader-view');
+      var chapterBar = document.getElementById('chapter-bar');
+
+      function renderChapters() {
+        chapterBar.textContent = '';
+        chapters.forEach(function(ch) {
+          var firstIdx = pages.findIndex(function(p) { return p.chapterId === ch.id; });
+          if (firstIdx < 0) return;
+          var btn = document.createElement('button');
+          btn.className = 'chip';
+          btn.textContent = ch.title;
+          btn.dataset.chapterId = String(ch.id);
+          btn.onclick = function() { index = firstIdx; renderPage(); };
+          chapterBar.appendChild(btn);
+        });
+      }
+
+      function renderPage() {
+        if (!pages.length) return;
+        if (index < 0) index = 0;
+        if (index >= pages.length) index = pages.length - 1;
+        var p = pages[index];
+
+        document.getElementById('chapter-tag').textContent = p.chapterTitle || 'Special Wishes';
+        var titleEl = document.getElementById('page-title');
+        titleEl.textContent = p.title || '';
+        titleEl.className = 'page-title' + (p.isIslamic ? ' islamic' : '');
+
+        var duaBlock = document.getElementById('dua-block');
+        if (p.arabicText) {
+          duaBlock.classList.remove('hidden');
+          document.getElementById('arabic-text').textContent = p.arabicText;
+          document.getElementById('translit-text').textContent = p.transliteration ? ('"' + p.transliteration + '"') : '';
+          var transBox = document.getElementById('trans-box');
+          transBox.textContent =
+            (p.englishTranslation ? ('EN: ' + p.englishTranslation + '\n') : '') +
+            (p.swahiliTranslation ? ('SW: ' + p.swahiliTranslation + '\n') : '') +
+            (p.referenceSource ? ('(' + p.referenceSource + ')') : '');
+          transBox.style.whiteSpace = 'pre-line';
+        } else {
+          duaBlock.classList.add('hidden');
+        }
+
+        document.getElementById('body-text').textContent = p.body || '';
+        document.getElementById('sig-text').textContent = p.signature || '';
+        document.getElementById('counter').textContent = 'Page ' + (index + 1) + ' of ' + pages.length;
+        document.getElementById('prev-btn').disabled = index === 0;
+        document.getElementById('next-btn').disabled = index >= pages.length - 1;
+
+        Array.prototype.forEach.call(chapterBar.children, function(chip) {
+          chip.classList.toggle('active', chip.dataset.chapterId === String(p.chapterId));
+        });
+      }
+
+      document.getElementById('open-btn').onclick = function() {
+        coverView.classList.add('hidden');
+        chapterBar.classList.remove('hidden');
+        readerView.classList.remove('hidden');
+        renderChapters();
+        renderPage();
+      };
+      document.getElementById('close-btn').onclick = function() {
+        readerView.classList.add('hidden');
+        chapterBar.classList.add('hidden');
+        coverView.classList.remove('hidden');
+      };
+      document.getElementById('prev-btn').onclick = function() { index--; renderPage(); };
+      document.getElementById('next-btn').onclick = function() { index++; renderPage(); };
+      document.addEventListener('keydown', function(e) {
+        if (readerView.classList.contains('hidden')) return;
+        if (e.key === 'ArrowRight' && index < pages.length - 1) { index++; renderPage(); }
+        if (e.key === 'ArrowLeft' && index > 0) { index--; renderPage(); }
+      });
+    })();
+  </script>
+</body>
+</html>
+            """.trimIndent()
+
+            val out = File(exportsDir, "A_Special_Book_for_Neema_Website_${System.currentTimeMillis()}.html")
+            out.writeText(html, Charsets.UTF_8)
+            out
+        }
+    }
+
+    fun openHtmlInBrowser(file: File): Boolean {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "text/html")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val chooser = Intent.createChooser(intent, "Open Book as Website").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            context.startActivity(chooser)
+            true
+        }.getOrDefault(false)
     }
 }

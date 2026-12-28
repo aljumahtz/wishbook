@@ -205,8 +205,8 @@ fun Realistic3DBook(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
     ) {
-        val bookWidth: Dp = (maxWidth * 0.86f).coerceIn(260.dp, 380.dp)
-        val bookHeight: Dp = (maxHeight * 0.88f).coerceIn(390.dp, 540.dp)
+        val bookWidth: Dp = (maxWidth * 0.88f).coerceIn(220.dp, 480.dp).coerceAtMost(maxWidth)
+        val bookHeight: Dp = (maxHeight * 0.90f).coerceIn(200.dp, 620.dp).coerceAtMost(maxHeight)
         val closed = coverProgressVal < 0.04f
         val openScale = 0.93f + 0.07f * coverProgressVal
         val depthShiftY = if (closed) floatY else floatY * 0.22f

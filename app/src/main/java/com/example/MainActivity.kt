@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -296,6 +297,8 @@ private fun NeemaBookRootApp(viewModel: BookViewModel) {
                             onShareChapter = viewModel::shareChapterText,
                             onExportPng = viewModel::exportCurrentPagePng,
                             onExportPdf = viewModel::exportEntireBookPdf,
+                            onExportHtml = viewModel::exportWebsiteHtml,
+                            onOpenWebsite = viewModel::openExportedWebsite,
                             onExportMp4 = viewModel::exportAnimatedVideoMp4,
                             onShareFile = viewModel::shareExportedFile,
                             onResetExport = viewModel::resetExportState
@@ -410,6 +413,7 @@ private fun LuxuryBottomDock(
             color = IvoryPaper.copy(alpha = 0.94f),
             shadowElevation = 10.dp,
             modifier = Modifier
+                .widthIn(max = 640.dp)
                 .fillMaxWidth()
                 .border(1.dp, RoseGold.copy(alpha = 0.35f), RoundedCornerShape(28.dp))
         ) {

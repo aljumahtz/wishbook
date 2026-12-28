@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PictureAsPdf
@@ -84,6 +85,8 @@ fun ExportShareScreen(
     onShareChapter: (ChapterEntity) -> Unit,
     onExportPng: (MessageEntity) -> Unit,
     onExportPdf: () -> Unit,
+    onExportHtml: () -> Unit,
+    onOpenWebsite: (File) -> Unit,
     onExportMp4: () -> Unit,
     onShareFile: (File, String, Boolean) -> Unit,
     onResetExport: () -> Unit
@@ -98,7 +101,7 @@ fun ExportShareScreen(
     ) {
         ScreenHeader(
             title = "Export & Share",
-            subtitle = "Save PDFs, high-res page images, or animated MP4 videos"
+            subtitle = "Save websites (HTML), PDFs, page images, or animated MP4 videos"
         )
 
         Column(
@@ -133,6 +136,18 @@ fun ExportShareScreen(
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("${exportState.label}!", fontWeight = FontWeight.Bold, color = VelvetRoseDeep, fontSize = 15.sp)
                             Text("Saved locally: ${exportState.file.name}", fontSize = 11.5.sp, color = MutedRoseInk)
+                            if (exportState.mimeType == "text/html") {
+                                Button(
+                                    onClick = { onOpenWebsite(exportState.file) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = VelvetRoseDeep),
+                                    shape = CircleShape,
+                                    modifier = Modifier.testTag("open_website_button")
+                                ) {
+                                    Icon(Icons.Rounded.Language, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Open in Browser")
+                                }
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     onClick = { onShareFile(exportState.file, exportState.mimeType, false) },
@@ -169,6 +184,15 @@ fun ExportShareScreen(
                 }
                 ExportUiState.Idle -> {}
             }
+
+            ExportActionCard(
+                icon = Icons.Rounded.Language,
+                title = "Export Interactive Website (HTML)",
+                subtitle = "Builds a standalone web-ready storybook with chapters, all $totalPages wishes & verified duas, portraits, and page controls — open in any browser or host online.",
+                buttonLabel = "Create Website",
+                tag = "export_html_button",
+                onClick = onExportHtml
+            )
 
             ExportActionCard(
                 icon = Icons.Rounded.Movie,

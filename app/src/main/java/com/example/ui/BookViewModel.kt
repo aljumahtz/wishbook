@@ -392,6 +392,25 @@ class BookViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun exportWebsiteHtml() {
+        viewModelScope.launch {
+            _exportState.value = ExportUiState.Working("Building interactive website edition...", 0.55f)
+            exportEngine.exportBookHtml(chapters.value, messages.value)
+                .onSuccess { file ->
+                    _exportState.value = ExportUiState.Done("Interactive Website (HTML) ready", file, "text/html")
+                }
+                .onFailure {
+                    _exportState.value = ExportUiState.Error(it.localizedMessage ?: "Website export failed.")
+                }
+        }
+    }
+
+    fun openExportedWebsite(file: File) {
+        if (!exportEngine.openHtmlInBrowser(file)) {
+            showToast("No web browser found on this device. Use Share to send the HTML file.")
+        }
+    }
+
     fun exportAnimatedVideoMp4() {
         viewModelScope.launch {
             _exportState.value = ExportUiState.Working("Rendering animated 3D frames...", 0.05f)
